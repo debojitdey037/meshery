@@ -2,6 +2,7 @@ package models
 
 import (
 	"encoding/json"
+	"strings"
 	"time"
 
 	"github.com/meshery/meshkit/database"
@@ -35,12 +36,26 @@ type localMesheryResultDBRepresentation struct {
 	PerformanceProfileInfo PerformanceProfile `json:"-" gorm:"constraint:OnDelete:SET NULL;foreignKey:PerformanceProfile"`
 }
 
-func (mrp *MesheryResultsPersister) GetResults(page, pageSize uint64, profileID string, log logger.Handler) ([]byte, error) {
+func (mrp *MesheryResultsPersister) GetResults(page, pageSize uint64, profileID, search, order string, log logger.Handler) ([]byte, error) {
+	if mrp == nil || mrp.DB == nil || mrp.DB.DB == nil {
+		return nil, ErrDBConnection
+	}
+
+	order = SanitizeOrderInput(order, []string{"name", "mesh", "test_start_time"})
+	if order == "" {
+		order = "test_start_time desc"
+	}
+
 	var res []*localMesheryResultDBRepresentation
 	var count int64
-	query := mrp.DB.Where("performance_profile = ?", profileID)
+	query := mrp.DB.Table("meshery_results").Where("performance_profile = ?", profileID)
+	if search != "" {
+		like := "%" + strings.ToLower(search) + "%"
+		query = query.Where("lower(name) like ? or lower(mesh) like ?", like, like)
+	}
+	query = query.Order(order)
 
-	err := query.Table("meshery_results").Count(&count).Error
+	err := query.Count(&count).Error
 	if err != nil {
 		return nil, err
 	}
@@ -56,10 +71,24 @@ func (mrp *MesheryResultsPersister) GetResults(page, pageSize uint64, profileID 
 	return marshalMesheryResultsPage(resultPage), err
 }
 
-func (mrp *MesheryResultsPersister) GetAllResults(page, pageSize uint64, log logger.Handler) ([]byte, error) {
+func (mrp *MesheryResultsPersister) GetAllResults(page, pageSize uint64, search, order string, log logger.Handler) ([]byte, error) {
+	if mrp == nil || mrp.DB == nil || mrp.DB.DB == nil {
+		return nil, ErrDBConnection
+	}
+
+	order = SanitizeOrderInput(order, []string{"name", "mesh", "test_start_time"})
+	if order == "" {
+		order = "test_start_time desc"
+	}
+
 	var res []*localMesheryResultDBRepresentation
 	var count int64
 	query := mrp.DB.Table("meshery_results")
+	if search != "" {
+		like := "%" + strings.ToLower(search) + "%"
+		query = query.Where("lower(name) like ? or lower(mesh) like ?", like, like)
+	}
+	query = query.Order(order)
 
 	err := query.Count(&count).Error
 	if err != nil {
